@@ -1,44 +1,66 @@
 apiVersion: automation.cloudbees.io/v1alpha1
 kind: workflow
-name: My workflow
+name: Release WF
+
 on:
   workflow_dispatch:
     inputs:
       manifest:
         type: string
         required: true
-        description: This is a system-generated parameter and is required for use in application releases. Refer to https://docs.cloudbees.com/docs/cloudbees-platform/latest/applications/releases#manifest for the expected format
+        description: System-generated manifest for releases
+
 metadata:
   stages/v1alpha1:
     - name: Development
       jobs:
         - Development
-    - name: Production
-      jobs:
-        - Production
+        - Approve
     - name: Staging
       jobs:
         - Staging
+    - name: Production
+      jobs:
+        - Production
+
 jobs:
   Development:
     environment: Development
     uses: ./.cloudbees/workflows/deployer.yaml
+    vars: inherit
+    secrets: inherit
     with:
       manifest: ${{ inputs.manifest }}
       environment: ${{ job.environment }}
-  Production:
-    needs:
-      - Development
-    environment: Production
-    uses: ./.cloudbees/workflows/deployer.yaml
+
+  Approve:
+    needs: Development
+    timeout-minutes: 4320
+    delegates: cloudbees-io/manual-approval/custom-job.yml@v1
     with:
-      manifest: ${{ inputs.manifest }}
-      environment: ${{ job.environment }}
+      disallowLaunchByUser: false
+      notifyAllEligibleUsers: false
+      approvers: Admins (System)
+      approvalInputs: |
+        Comment:
+          type: string
+
   Staging:
-    needs:
-      - Production
+    needs: Approve
     environment: Staging
     uses: ./.cloudbees/workflows/deployer.yaml
+    vars: inherit
+    secrets: inherit
+    with:
+      manifest: ${{ inputs.manifest }}
+      environment: ${{ job.environment }}
+
+  Production:
+    needs: Staging
+    environment: Production
+    uses: ./.cloudbees/workflows/deployer.yaml
+    vars: inherit
+    secrets: inherit
     with:
       manifest: ${{ inputs.manifest }}
       environment: ${{ job.environment }}
